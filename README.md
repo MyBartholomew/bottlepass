@@ -13,6 +13,20 @@ BottlePass 是我为这个想法写的小工具：在本机已经装好的兼容
 
 > 项目里不包含任何商业应用本体或安装包，运行前需要本机已经装好受支持的原始应用。
 
+## 原理：Mac 为什么能跑 Windows 游戏
+
+这类工具不是虚拟机，也不是逐指令模拟 CPU，而是运行在 macOS 上的**用户态兼容层**（Wine 系思路）：
+
+1. **PE 加载器**：兼容层直接读取 Windows `.exe/.dll` 的 PE 格式，把节表、导入表、重定位映射进进程，并由自己的加载器启动，不需要 Windows 内核。
+2. **API 转译**：程序调用 `kernel32`、`user32`、`ntdll`、Direct3D 等接口时，实际进入兼容层的实现；图形调用在 macOS 上经 D3DMetal / MoltenVK 转到 Metal，音频转到 CoreAudio。
+3. **`wineserver` 协调**：多个 Windows 进程通过 Unix socket / 共享内存连接同一个后台服务，由它统一管理进程线程、事件、互斥量、窗口消息和注册表。
+4. **独立 Bottle**：模拟的 `C:\` 盘、注册表、`system32` 和已装游戏放在各自的 Bottle 目录里，彼此隔离，删掉就相当于重装一台干净的 Windows 环境。
+5. **外壳与兼容层分离**：外层 GUI 负责创建 Bottle、安装游戏、文件关联与 Demo 状态；真正把 Windows 调用翻译成 macOS 调用的是底层运行时。
+
+BottlePass 只改外层 GUI 的 Demo 门禁，不改变底层 API 转译。游戏能不能跑，仍取决于兼容层对图形接口、反作弊和系统组件的支持。
+
+详细版原理见 [docs/PRINCIPLE.md](docs/PRINCIPLE.md)。
+
 ## 为什么做这个
 
 我平时用 Mac，但很多想玩的游戏只有 Windows 版。折腾兼容环境的时候，每次启动都被试用提示或注册窗口打断，所以干脆写了这个脚本，一键生成独立的可运行副本。代码全部开源，逻辑也很短，欢迎同学一起看、一起改。
@@ -74,7 +88,7 @@ open -na "$HOME/Applications/BottlePass.app"
 
 更详细的记录在 [docs/PATCH.md](docs/PATCH.md)。
 
-## 工作原理
+## BottlePass 的工作流程
 
 ```
 本机已安装的原始应用.app（只读）
@@ -126,7 +140,8 @@ bottlepass/
 ├── scripts/bottlepass.py      # 核心实现与 CLI
 ├── tests/test_patch.py        # 合成 Mach-O 单元测试
 ├── docs/
-│   ├── PATCH.md               # 技术原理
+│   ├── PRINCIPLE.md           # 兼容层原理：Mac 怎么跑 Windows 游戏
+│   ├── PATCH.md               # BottlePass 补丁技术细节
 │   └── PUBLISHING.md          # 发布记录
 ├── .github/workflows/ci.yml   # CI：测试 + py_compile
 ├── Makefile
