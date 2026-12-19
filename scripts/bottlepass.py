@@ -23,7 +23,7 @@ __version__ = "1.0.0"
 
 SUPPORTED_APP_VERSION = "26.3.0.39832"
 SUPPORTED_MAIN_SHA256 = "1d245f2f9f52bd56a120616fede8b1eb9cca9fa228319de04a2cbeabd8de7174"
-DEFAULT_SOURCE = Path("/Applications/CrossOver.app")
+SEARCH_DIRS = (Path("/Applications"), Path.home() / "Applications")
 DEFAULT_OUTPUT = Path.home() / "Applications" / "BottlePass.app"
 FAT_MAGIC = 0xCAFEBABE
 FAT_CIGAM = 0xBEBAFECA
@@ -192,6 +192,59 @@ def source_version(app: Path) -> str | None:
         return None
 
 
+def main_executable(app: Path) -> Path:
+    """Locate the bundle's main executable without depending on its name."""
+    try:
+        with (app / "Contents" / "Info.plist").open("rb") as fh:
+            info = plistlib.load(fh)
+        name = info.get("CFBundleExecutable")
+        if name:
+            candidate = app / "Contents" / "MacOS" / str(name)
+            if candidate.is_file():
+                return candidate
+    except Exception:
+        pass
+    macos = app / "Contents" / "MacOS"
+    if macos.is_dir():
+        for candidate in sorted(macos.iterdir()):
+            if candidate.is_file():
+                try:
+                    with candidate.open("rb") as fh:
+                        if fh.read(4) == b"\xca\xfe\xba\xbe":
+                            return candidate
+                except OSError:
+                    pass
+    raise BottlePassError(f"source application executable not found in: {app}")
+
+
+def find_source_app(explicit: str | None) -> Path:
+    """Return the explicitly supplied app or auto-detect a supported original app."""
+    if explicit:
+        return Path(explicit).expanduser()
+    env = os.environ.get("BOTTLEPASS_SOURCE")
+    if env:
+        return Path(env).expanduser()
+    candidates: list[Path] = []
+    for root in SEARCH_DIRS:
+        if not root.is_dir():
+            continue
+        for app in sorted(root.glob("*.app")):
+            try:
+                if source_version(app) != SUPPORTED_APP_VERSION:
+                    continue
+                rows = inspect_binary(main_executable(app))
+                if all(state == "original" for _, _, state in rows):
+                    candidates.append(app)
+            except Exception:
+                continue
+    if not candidates:
+        raise BottlePassError(
+            f"未找到受支持的原始应用（版本 {SUPPORTED_APP_VERSION}）；"
+            "请用 --source 指定 .app 路径"
+        )
+    return candidates[0]
+
+
 def copy_bundle(src: Path, dst: Path) -> None:
     try:
         run(["cp", "-cR", str(src), str(dst)])
@@ -243,11 +296,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"platform: {sys.platform}")
     require_macos()
 
-    src = Path(args.source).expanduser()
-    binary = src / "Contents" / "MacOS" / "CrossOver"
+    src = find_source_app(args.source)
+    binary = main_executable(src)
     print(f"source: {src}")
-    if not binary.is_file():
-        raise BottlePassError(f"source application executable not found: {binary}")
 
     version = source_version(src)
     print(f"source version: {version or 'unknown'} (supported: {SUPPORTED_APP_VERSION})")
@@ -271,13 +322,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def cmd_build(args: argparse.Namespace) -> int:
     require_macos()
-    src = Path(args.source).expanduser()
+    src = find_source_app(args.source)
     out = Path(args.output).expanduser()
-    binary_rel = Path("Contents") / "MacOS" / "CrossOver"
-    src_binary = src / binary_rel
-
-    if not src_binary.is_file():
-        raise BottlePassError(f"source executable not found: {src_binary}")
+    src_binary = main_executable(src)
+    binary_rel = src_binary.relative_to(src)
     try:
         same = src.resolve() == out.resolve()
     except OSError:
@@ -338,9 +386,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 def cmd_verify(args: argparse.Namespace) -> int:
     require_macos()
     app = Path(args.app).expanduser()
-    binary = app / "Contents" / "MacOS" / "CrossOver"
-    if not binary.is_file():
-        raise BottlePassError(f"executable not found: {binary}")
+    binary = main_executable(app)
 
     rows = inspect_binary(binary)
     for sl, spec, state in rows:
@@ -375,11 +421,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("doctor", help="check source bundle and environment")
-    p.add_argument("--source", default=str(DEFAULT_SOURCE))
+    p.add_argument("--source", default=None, help="original application bundle (auto-detected when omitted)")
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("build", help="create patched, ad-hoc signed copy")
-    p.add_argument("--source", default=str(DEFAULT_SOURCE), help="original application bundle")
+    p.add_argument("--source", default=None, help="original application bundle (auto-detected when omitted)")
     p.add_argument("--output", default=str(DEFAULT_OUTPUT), help="where to create BottlePass.app")
     p.add_argument("--force", action="store_true", help="replace an existing output bundle")
     p.add_argument("--dry-run", action="store_true", help="only validate source and patch plan")
