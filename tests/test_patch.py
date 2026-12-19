@@ -35,7 +35,7 @@ def make_fixture() -> bytes:
 class PatchFixture(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="bottlepass-test-")
-        self.path = Path(self.tmp.name) / "CrossOver"
+        self.path = Path(self.tmp.name) / "TargetApp"
         self.data = make_fixture()
         self.path.write_bytes(self.data)
 

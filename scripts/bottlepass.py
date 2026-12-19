@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BottlePass - build a freely runnable copy of macOS CrossOver 26.3.
+"""BottlePass - build an independently runnable local copy for playing Windows games on a Mac.
 
 The tool patches only the two architecture slices of the main executable's
 -[CXApplication isDemo] getter, then ad-hoc signs the generated copy.
@@ -21,7 +21,7 @@ from pathlib import Path
 
 __version__ = "1.0.0"
 
-SUPPORTED_CROSSOVER = "26.3.0.39832"
+SUPPORTED_APP_VERSION = "26.3.0.39832"
 SUPPORTED_MAIN_SHA256 = "1d245f2f9f52bd56a120616fede8b1eb9cca9fa228319de04a2cbeabd8de7174"
 DEFAULT_SOURCE = Path("/Applications/CrossOver.app")
 DEFAULT_OUTPUT = Path.home() / "Applications" / "BottlePass.app"
@@ -52,7 +52,7 @@ class FatSlice:
     align: int
 
 
-# Verified against the universal CrossOver 26.3.0.39832 main executable.
+# Verified against the universal 26.3.0.39832 main executable.
 PATCHES = {
     CPU_TYPE_X86_64: SlicePatch(
         0x1EB75,
@@ -123,7 +123,7 @@ def inspect_binary(binary: Path) -> list[tuple[FatSlice, SlicePatch, str]]:
                 f"{CPU_NAMES[cpu]}: unexpected bytes at thin offset {spec.rel_offset:#x}\n"
                 f"  found:    {cur.hex()}\n"
                 f"  expected: {spec.original.hex()}\n"
-                "This build is not a supported CrossOver 26.3.0.39832 main executable "
+                "This build is not a supported 26.3.0.39832 main executable "
                 "or was already modified by another tool."
             )
         result.append((sl, spec, state))
@@ -149,11 +149,11 @@ def patch_binary(binary: Path, dry_run: bool = False) -> list[str]:
             if cur == spec.replacement:
                 raise BottlePassError(
                     f"{CPU_NAMES[cpu]} is already patched in the source bundle; "
-                    "pass the original /Applications/CrossOver.app instead."
+                    "pass the original application bundle instead."
                 )
             raise BottlePassError(
                 f"{CPU_NAMES[cpu]}: unexpected bytes at thin offset {spec.rel_offset:#x}; "
-                "unsupported CrossOver build.\n"
+                "unsupported original application build.\n"
                 f"  found:    {cur.hex()}\n"
                 f"  expected: {spec.original.hex()}"
             )
@@ -247,12 +247,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     binary = src / "Contents" / "MacOS" / "CrossOver"
     print(f"source: {src}")
     if not binary.is_file():
-        raise BottlePassError(f"CrossOver executable not found: {binary}")
+        raise BottlePassError(f"source application executable not found: {binary}")
 
     version = source_version(src)
-    print(f"CrossOver version: {version or 'unknown'} (supported: {SUPPORTED_CROSSOVER})")
-    if version != SUPPORTED_CROSSOVER:
-        raise BottlePassError("unsupported CrossOver version")
+    print(f"source version: {version or 'unknown'} (supported: {SUPPORTED_APP_VERSION})")
+    if version != SUPPORTED_APP_VERSION:
+        raise BottlePassError("unsupported source application version")
 
     digest = sha256_file(binary)
     print(f"main SHA-256: {digest}")
@@ -286,10 +286,10 @@ def cmd_build(args: argparse.Namespace) -> int:
         raise BottlePassError("output path conflicts with source; choose a separate destination")
 
     version = source_version(src)
-    if version != SUPPORTED_CROSSOVER:
+    if version != SUPPORTED_APP_VERSION:
         raise BottlePassError(
-            f"unsupported CrossOver version: {version or 'unknown'} "
-            f"(expected {SUPPORTED_CROSSOVER})"
+            f"unsupported source application version: {version or 'unknown'} "
+            f"(expected {SUPPORTED_APP_VERSION})"
         )
 
     print(f"[1/4] checking source: {src}")
@@ -369,7 +369,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bottlepass",
-        description="Build a freely runnable copy of macOS CrossOver 26.3.",
+        description="Build an independently runnable local copy for playing Windows games on a Mac.",
     )
     parser.add_argument("--version", action="version", version=f"BottlePass {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -379,7 +379,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("build", help="create patched, ad-hoc signed copy")
-    p.add_argument("--source", default=str(DEFAULT_SOURCE), help="original CrossOver.app")
+    p.add_argument("--source", default=str(DEFAULT_SOURCE), help="original application bundle")
     p.add_argument("--output", default=str(DEFAULT_OUTPUT), help="where to create BottlePass.app")
     p.add_argument("--force", action="store_true", help="replace an existing output bundle")
     p.add_argument("--dry-run", action="store_true", help="only validate source and patch plan")
