@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a problem with BottlePass
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "请附上 `bottlepass doctor` 与 `bottlepass verify` 的输出。"
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "e.g. macOS 15.4"
+    validations:
+      required: true
+  - type: input
+    id: crossover
+    attributes:
+      label: CrossOver version
+      placeholder: "26.3.0.39832"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected / actual result
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Diagnostic output
+      render: shell
